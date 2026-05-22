@@ -7,7 +7,8 @@ namespace SistemaDeportivo.Services
 
         public AuditoriaService(IWebHostEnvironment environment)
         {
-            var carpeta = Path.Combine(environment.ContentRootPath, "Logs");
+            var carpeta = Environment.GetEnvironmentVariable("LOG_DIR") ??
+                Path.Combine(Path.GetTempPath(), "SistemaDeportivo", "Logs");
             Directory.CreateDirectory(carpeta);
             _rutaArchivo = Path.Combine(carpeta, "auditoria.log");
         }

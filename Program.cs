@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using SistemaDeportivo;
 using SistemaDeportivo.AutoMapper;
 using SistemaDeportivo.Data;
 using SistemaDeportivo.IRepository;
@@ -12,6 +13,12 @@ using SistemaDeportivo.Services;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var platformPort = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(platformPort))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{platformPort}");
+}
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
@@ -39,8 +46,11 @@ builder.Services.AddAuthentication(options =>
     };
 });
 
+var connectionString = RailwayConnectionString.GetPostgresConnectionString(builder.Configuration)
+    ?? throw new InvalidOperationException("No hay cadena de conexion configurada.");
+
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseNpgsql(connectionString));
 
 builder.Services.AddScoped<IJwtRepo, JwtRepo>();
 builder.Services.AddScoped<IUsuarioRepository, UsuarioRepository>();
@@ -52,11 +62,23 @@ builder.Services.AddSingleton<IAuditoriaService, AuditoriaService>();
 
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowAll", policy =>
+    options.AddPolicy("Frontend", policy =>
     {
-        policy.AllowAnyOrigin()
-              .AllowAnyMethod()
-              .AllowAnyHeader();
+        var origins = builder.Configuration["Cors:AllowedOrigins"]?
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        if (origins is { Length: > 0 })
+        {
+            policy.WithOrigins(origins)
+                  .AllowAnyMethod()
+                  .AllowAnyHeader();
+        }
+        else
+        {
+            policy.AllowAnyOrigin()
+                  .AllowAnyMethod()
+                  .AllowAnyHeader();
+        }
     });
 });
 
@@ -72,6 +94,8 @@ using (var scope = app.Services.CreateScope())
 
     try
     {
+        await context.Database.MigrateAsync();
+
         var existeAdmin = await context.Usuarios.AnyAsync(u => u.Rol == "Admin" || u.Rol == "Administrador");
         if (!existeAdmin)
         {
@@ -100,10 +124,16 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
+if (app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
+
 app.UseRouting();
-app.UseCors("AllowAll");
+app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapGet("/", () => Results.Ok(new { mensaje = "SistemaDeportivo API activa" }));
+app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapControllers();
 app.Run();
